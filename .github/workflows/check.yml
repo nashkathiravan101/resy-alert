@@ -26,11 +26,11 @@ jobs:
       - name: Check Resy
         env:
           NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
-          PARTY_SIZE: ${{ vars.PARTY_SIZE || '2' }}
-          EARLIEST: ${{ vars.EARLIEST || '17:30' }}
-          LATEST: ${{ vars.LATEST || '21:30' }}
-          DAYS_AHEAD: ${{ vars.DAYS_AHEAD || '45' }}
-          WEEKDAYS: ${{ vars.WEEKDAYS || '' }}
+          PARTY_SIZES: ${{ vars.PARTY_SIZES }}
+          EARLIEST: ${{ vars.EARLIEST }}
+          LATEST: ${{ vars.LATEST }}
+          DAYS_AHEAD: ${{ vars.DAYS_AHEAD }}
+          WEEKDAYS: ${{ vars.WEEKDAYS }}
         run: python check_resy.py
 
       - uses: actions/cache/save@v4
