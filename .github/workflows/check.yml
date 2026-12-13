@@ -1,0 +1,40 @@
+name: Check Ambassadors Clubhouse
+
+on:
+  schedule:
+    - cron: "*/5 * * * *"
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - run: pip install requests
+
+      - uses: actions/cache/restore@v4
+        with:
+          path: seen.json
+          key: seen-${{ github.run_id }}
+          restore-keys: seen-
+
+      - name: Check Resy
+        env:
+          NTFY_TOPIC: ${{ secrets.NTFY_TOPIC }}
+          PARTY_SIZE: ${{ vars.PARTY_SIZE || '2' }}
+          EARLIEST: ${{ vars.EARLIEST || '17:30' }}
+          LATEST: ${{ vars.LATEST || '21:30' }}
+          DAYS_AHEAD: ${{ vars.DAYS_AHEAD || '45' }}
+          WEEKDAYS: ${{ vars.WEEKDAYS || '' }}
+        run: python check_resy.py
+
+      - uses: actions/cache/save@v4
+        if: always()
+        with:
+          path: seen.json
+          key: seen-${{ github.run_id }}
