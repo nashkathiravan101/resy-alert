@@ -3,8 +3,6 @@ Resy availability alert for Ambassadors Clubhouse NYC.
 
 Checks open tables and sends a push notification to your phone via ntfy.sh.
 It does NOT book anything. You book by tapping the link in the alert.
-
-Settings come from environment variables (set in GitHub, see README).
 """
 
 import json
@@ -16,18 +14,20 @@ from pathlib import Path
 import requests
 
 # ---------- Settings ----------
-VENUE_SLUG = os.getenv("VENUE_SLUG", "ambassadors-clubhouse-new-york")
-VENUE_ID = os.getenv("VENUE_ID", "")            # optional; looked up if blank
-PARTY_SIZE = int(os.getenv("PARTY_SIZE", "2"))
-DAYS_AHEAD = int(os.getenv("DAYS_AHEAD", "45"))  # how far out to look
-EARLIEST = os.getenv("EARLIEST", "17:30")        # 24h clock
-LATEST = os.getenv("LATEST", "21:30")
-# Days of week to include: Mon=0 ... Sun=6. Blank = every day.
-WEEKDAYS = os.getenv("WEEKDAYS", "")
-NTFY_TOPIC = os.getenv("NTFY_TOPIC", "")
-SEEN_FILE = Path(os.getenv("SEEN_FILE", "seen.json"))
+# Blank settings fall back to these defaults.
+def setting(name, default):
+    return (os.getenv(name) or "").strip() or default
 
-# Public key the Resy website itself uses.
+VENUE_SLUG = setting("VENUE_SLUG", "ambassadors-clubhouse-new-york")
+VENUE_ID = setting("VENUE_ID", "")
+PARTY_SIZES = [int(x) for x in setting("PARTY_SIZES", "2,3,4").split(",") if x.strip()]
+DAYS_AHEAD = int(setting("DAYS_AHEAD", "45"))
+EARLIEST = setting("EARLIEST", "00:00")   # 24 hours by default
+LATEST = setting("LATEST", "23:59")
+WEEKDAYS = setting("WEEKDAYS", "")        # Mon=0 ... Sun=6, blank = every day
+NTFY_TOPIC = setting("NTFY_TOPIC", "")
+SEEN_FILE = Path(setting("SEEN_FILE", "seen.json"))
+
 API_KEY = "VbWk7s3L4KiK5fzlO7JD3Q5EYolJI7n5"
 HEADERS = {
     "Authorization": f'ResyAPI api_key="{API_KEY}"',
@@ -51,13 +51,12 @@ def venue_id():
     return str(data["id"]["resy"])
 
 
-def open_dates(vid):
-    """Use the calendar endpoint so we only check dates that have tables."""
+def open_dates(vid, size):
     start = date.today()
     end = start + timedelta(days=DAYS_AHEAD)
     data = get("/4/venue/calendar", {
         "venue_id": vid,
-        "num_seats": PARTY_SIZE,
+        "num_seats": size,
         "start_date": start.isoformat(),
         "end_date": end.isoformat(),
     })
@@ -73,11 +72,11 @@ def open_dates(vid):
     return out
 
 
-def slots_for(vid, d):
+def slots_for(vid, d, size):
     data = get("/4/find", {
         "lat": 0, "long": 0,
         "day": d.isoformat(),
-        "party_size": PARTY_SIZE,
+        "party_size": size,
         "venue_id": vid,
     })
     venues = data.get("results", {}).get("venues", [])
@@ -85,7 +84,7 @@ def slots_for(vid, d):
         return []
     found = []
     for s in venues[0].get("slots", []):
-        start = s["date"]["start"]                 # "2026-12-20 19:00:00"
+        start = s["date"]["start"]
         t = start[11:16]
         if EARLIEST <= t <= LATEST:
             kind = s.get("config", {}).get("type", "")
@@ -93,8 +92,8 @@ def slots_for(vid, d):
     return found
 
 
-def notify(lines, vid):
-    url = f"https://resy.com/cities/new-york-ny/venues/{VENUE_SLUG}?seats={PARTY_SIZE}"
+def notify(lines, size):
+    url = f"https://resy.com/cities/new-york-ny/venues/{VENUE_SLUG}?seats={size}"
     body = "\n".join(lines)
     print(body)
     if not NTFY_TOPIC:
@@ -122,26 +121,30 @@ def load_seen():
 
 def main():
     vid = venue_id()
-    print(f"Venue {vid}, party of {PARTY_SIZE}, {EARLIEST}-{LATEST}")
+    sizes = ", ".join(str(s) for s in PARTY_SIZES)
+    print(f"Venue {vid}, party sizes {sizes}, {EARLIEST}-{LATEST}")
     seen = load_seen()
     current = set()
     new_lines = []
+    first_size = None
 
-    for d in open_dates(vid):
-        for start, kind in slots_for(vid, d):
-            key = f"{start}|{kind}"
-            current.add(key)
-            if key not in seen:
-                dt = datetime.strptime(start, "%Y-%m-%d %H:%M:%S")
-                label = dt.strftime("%a %b %d, %I:%M %p").replace(" 0", " ")
-                new_lines.append(f"{label}" + (f" ({kind})" if kind else ""))
+    for size in PARTY_SIZES:
+        for d in open_dates(vid, size):
+            for start, kind in slots_for(vid, d, size):
+                key = f"{size}|{start}|{kind}"
+                current.add(key)
+                if key not in seen:
+                    dt = datetime.strptime(start, "%Y-%m-%d %H:%M:%S")
+                    label = dt.strftime("%a %b %d, %I:%M %p").replace(" 0", " ")
+                    extra = f", {kind}" if kind else ""
+                    new_lines.append(f"{label} (party of {size}{extra})")
+                    first_size = first_size or size
 
     if new_lines:
-        notify(new_lines, vid)
+        notify(new_lines, first_size)
     else:
         print("No new slots.")
 
-    # Remember what's open now, so you only get pinged for new ones.
     SEEN_FILE.write_text(json.dumps(sorted(current)))
 
 
